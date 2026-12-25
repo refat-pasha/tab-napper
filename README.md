@@ -14,11 +14,16 @@ Chrome's own tab discarding, the same mechanism behind Chrome's "Memory Saver".
 
 ## Install (2 minutes)
 
+```bash
+git clone https://github.com/refat-pasha/tab-napper.git
+```
+
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select this folder
-   (`D:\Codes\AI Agents\Mistral Vibe\tab-suspend`).
+3. Click **Load unpacked** and select the cloned `tab-napper` folder.
 4. Pin Tab Napper to the toolbar so you can see the sleeping count.
+
+No Chrome Web Store listing yet, so loading unpacked is the way in.
 
 That is it. It starts working immediately with a 15 minute timer. Open the popup and pick
 **5 min** if you want it to act sooner.
