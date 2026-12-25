@@ -1,4 +1,4 @@
-import { DEFAULTS, PRESET_MINUTES, formatBytes, formatMinutes } from './shared.js';
+import { DEFAULTS, PRESET_MINUTES, formatMinutes, freedBytesLabel } from './shared.js';
 
 const ICON_MOON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 14.64A9 9 0 0 1 9.36 3.3 9 9 0 1 0 20.7 14.64Z"/></svg>';
@@ -111,10 +111,10 @@ function renderSettings(settings) {
 function renderStatus(snap) {
   if (!snap) return;
   const { sleeping, total, stats, sleepableNow } = snap;
-  const freed = formatBytes(stats.freedBytes || 0);
+  const freed = freedBytesLabel(stats, sleeping);
   els.status.textContent =
     `${total} tabs open · ${sleeping} sleeping · ${sleepableNow} can sleep right now · ` +
-    `about ${freed} released this session.`;
+    `about ${freed.text}${freed.estimated ? ' (estimated)' : ''} released this session.`;
   els.sleepNow.disabled = sleepableNow === 0;
   els.sleepNow.textContent = sleepableNow
     ? `Sleep all other tabs now (${sleepableNow})`

@@ -451,6 +451,56 @@ async function main() {
     assert(extensionTabs.every((tab) => !tab.discarded), 'extension pages cannot be slept');
     assert(after.sleepable === 0, 'nothing else was left to sleep');
 
+    // ---- protected tabs: explain them, then force on an explicit press ----
+    const pinnedUrl = `http://127.0.0.1:${fixturePort}/c`;
+    await browser.send('Target.createTarget', { url: pinnedUrl });
+    const pinnedTab = await waitFor('the pinned fixture tab', async () => {
+      const tabs = JSON.parse(
+        await popup.evaluate('(async () => JSON.stringify(await chrome.tabs.query({})))()'),
+      );
+      return tabs.find((tab) => tab.url === pinnedUrl) ?? null;
+    });
+    await popup.evaluate(`chrome.tabs.update(${pinnedTab.id}, { pinned: true })`);
+    await popup.evaluate(`chrome.tabs.update(${popupTab.id}, { active: true })`);
+    await sleep(1800);
+
+    const protectedLabel = await popup.evaluate(
+      "document.getElementById('sleep-now').textContent",
+    );
+    const keptNote = await popup.evaluate("document.getElementById('kept-note').textContent");
+    log(`only protected tabs left: button "${protectedLabel}" · note "${keptNote}"`);
+    assert(/protected/i.test(protectedLabel), `expected a force offer, got "${protectedLabel}"`);
+    assert(/pinned/i.test(keptNote), `expected the note to mention pinned, got "${keptNote}"`);
+
+    const normalPress = JSON.parse(
+      await popup.evaluate(
+        "chrome.runtime.sendMessage({ type: 'tn:sleep-others' }).then(r => JSON.stringify(r.result))",
+      ),
+    );
+    assert(normalPress.suspended === 0, 'a normal press has to respect the pin');
+    assert(
+      JSON.parse(
+        await popup.evaluate(
+          `(async () => JSON.stringify(await chrome.tabs.get(${pinnedTab.id})))()`,
+        ),
+      ).discarded === false,
+      'the pinned tab must still be awake after a normal press',
+    );
+
+    await popup.evaluate("document.getElementById('sleep-now').click()");
+    const forcedSleep = await waitFor(
+      'the pinned tab to sleep after the forced press',
+      async () => {
+        const tabs = JSON.parse(
+          await popup.evaluate('(async () => JSON.stringify(await chrome.tabs.query({})))()'),
+        );
+        const tab = tabs.find((item) => item.url === pinnedUrl);
+        return tab?.discarded ? tab : null;
+      },
+      { timeoutMs: 25_000, intervalMs: 500 },
+    );
+    log(`the pinned tab (${forcedSleep.id}) slept after the forced press`);
+
     const problems = [...popup.problems, ...options.problems];
     assert(problems.length === 0, `page errors: ${problems.join(' | ')}`);
 

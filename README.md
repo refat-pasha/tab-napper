@@ -41,6 +41,9 @@ Works in Chrome and other Chromium browsers (Edge, Brave, Arc, Vivaldi) from the
     in this browser session
   - **Sleep all other tabs (N)**: puts every tab your rules allow to sleep right now, without
     waiting for the timer. The tab you are on always stays awake.
+  - when every remaining tab is protected, the same button turns into **Sleep N protected tabs
+    anyway** and a line above the list says what is holding them ("Kept awake: 3 pinned · 1
+    playing audio"), so it is never a dead click.
   - a **Sleep after** picker (1 min up to 24 hours) for the automatic behaviour
   - a list of tabs with a moon button on each one you can sleep immediately
   - a master switch to pause everything instantly
@@ -57,6 +60,7 @@ The button and the timer are two ways into the same rule set:
 | Waits for the idle timer | yes | no, it acts immediately |
 | Skips the current tab, pinned tabs, audio, drafts, allowlisted sites | yes | yes |
 | Stops when you pause the extension | yes | yes, the button is disabled while paused |
+| Can override pinned / audio / allowlist | - | only with the explicit "protected tabs anyway" press |
 
 If you want one specific pinned or allowlisted tab to sleep anyway, click the moon button on
 its row: a single explicit click is treated as an override for that tab only, and it still
@@ -100,7 +104,9 @@ a manual "sleep this tab" request in that case instead of silently throwing your
   tab. With three windows you keep three tabs loaded.
 - **The timer needs Chrome running.** No background daemon, no service outside the browser.
 - **RAM numbers are approximate.** Chrome has no stable per-tab memory API, so the "freed"
-  figure is measured from system available memory before and after a sweep. Treat it as a
+  figure is measured from system available memory before and after a sweep. On Windows that
+  measurement often comes back flat (the pages stay in standby), in which case the popup shows
+  an estimate marked with "≈", based on about 50 MB per sleeping tab. Treat both as a
   direction, not an audit.
 - **It is not a tab manager.** It will not close, group or archive old tabs. If 50 tabs of
   "read later" are the real problem, sleeping them makes the hardware happy; the list stays.
@@ -120,7 +126,8 @@ off if you want only this extension deciding.
 3. Add the two or three sites you truly stay logged into — mail, a dashboard, a bank — to
    **Never sleep these sites** instead of disabling the extension.
 4. Pin the handful of tabs that must stay live. Pinned tabs are exempt, so pinning is a
-   natural "do not touch" marker.
+   natural "do not touch" marker. If even those should sleep, press the button once more when
+   it offers "Sleep N protected tabs anyway".
    There is no "sleep this one tab" menu item on purpose: a right-click always targets the
    active tab of a window, and Chrome refuses to discard exactly that tab.
 5. If a site keeps refusing to sleep, the popup says *sleep failed* on that row: Tab Napper
@@ -160,7 +167,7 @@ How a tab is chosen:
 ## Development
 
 ```bash
-npm test                      # 45 Node tests: rules, allowlist, sweep, backoff, pause, bulk sleep
+npm test                      # 48 Node tests: rules, allowlist, sweep, backoff, pause, bulk + forced sleep
 npm run smoke                 # real Chrome end to end (about 2-3 minutes)
 python tools/make-icons.py    # regenerate icons/*.png
 ```

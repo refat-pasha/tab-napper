@@ -1,4 +1,11 @@
-import { PRESET_MINUTES, REASON_LABELS, formatBytes, formatMinutes } from './shared.js';
+import {
+  KEPT_LABELS,
+  PRESET_MINUTES,
+  REASON_LABELS,
+  formatBytes,
+  formatMinutes,
+  freedBytesLabel,
+} from './shared.js';
 
 const ICONS = {
   moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 14.64A9 9 0 0 1 9.36 3.3 9 9 0 1 0 20.7 14.64Z"/></svg>',
@@ -14,6 +21,7 @@ const els = {
   sleeping: $('stat-sleeping'),
   total: $('stat-total'),
   freed: $('stat-freed'),
+  keptNote: $('kept-note'),
   sleepNow: $('sleep-now'),
   timeout: $('timeout'),
   toast: $('toast'),
@@ -135,19 +143,24 @@ async function sleepOne(row) {
 
 async function sleepAllOthers() {
   if (busy) return;
+  const sleepable = snapshot?.sleepableNow || 0;
+  const forceable = snapshot?.forceableNow || 0;
+  const forced = sleepable === 0 && forceable > 0;
+
   busy = true;
   els.sleepNow.classList.add('busy');
   els.sleepNow.disabled = true;
-  const label = els.sleepNow.textContent;
-  els.sleepNow.textContent = 'Putting tabs to sleep…';
   try {
-    const response = await send({ type: 'tn:sleep-others' });
+    const response = await send({ type: 'tn:sleep-others', ignoreProtections: forced });
     const result = response?.result || {};
     if (result.suspended > 0) {
       const freed = result.freed ? ` · freed about ${formatBytes(result.freed)}` : '';
-      toast(`Slept ${result.suspended} ${result.suspended === 1 ? 'tab' : 'tabs'}${freed}.`);
+      const verb = forced ? 'Forced' : 'Slept';
+      toast(`${verb} ${result.suspended} ${result.suspended === 1 ? 'tab' : 'tabs'}${freed}.`);
     } else if (result.skipped === 'busy') {
       toast('Already tidying up — give it a second.');
+    } else if (forced) {
+      toast('Chrome would not unload those tabs.');
     } else {
       toast('Every other tab is already asleep or protected.');
     }
@@ -155,7 +168,7 @@ async function sleepAllOthers() {
   } finally {
     busy = false;
     els.sleepNow.classList.remove('busy');
-    els.sleepNow.textContent = label;
+    if (snapshot) render();
   }
 }
 
@@ -276,7 +289,12 @@ function render() {
 
   els.sleeping.textContent = String(sleeping);
   els.total.textContent = String(total);
-  els.freed.textContent = `${formatBytes(stats.freedBytes)} freed`;
+  const freed = freedBytesLabel(stats, sleeping);
+  // Mark an estimated figure as such instead of passing it off as measured.
+  els.freed.textContent = `${freed.estimated ? '≈ ' : ''}${freed.text} freed`;
+  els.freed.title = freed.estimated
+    ? 'Estimated at about 50 MB per sleeping tab: Chrome has no per-tab memory API and the measured figure was too small to trust.'
+    : 'Measured change in system memory since these tabs went to sleep.';
 
   const sleepable = rows.filter((row) => row.canSleepNow).sort((a, b) => b.idleMs - a.idleMs);
   const asleep = rows.filter((row) => row.discarded).sort((a, b) => b.idleMs - a.idleMs);
@@ -284,10 +302,28 @@ function render() {
     .filter((row) => !row.canSleepNow && !row.discarded)
     .sort((a, b) => Number(b.active) - Number(a.active) || b.idleMs - a.idleMs);
 
-  els.sleepNow.textContent = sleepable.length
-    ? `Sleep all other tabs (${sleepable.length})`
-    : 'Sleep all other tabs';
-  els.sleepNow.disabled = sleepable.length === 0;
+  const forceable = Number(snapshot.forceableNow) || 0;
+  if (!settings.enabled) {
+    els.sleepNow.textContent = 'Paused — nothing will sleep';
+    els.sleepNow.disabled = true;
+  } else if (sleepable.length > 0) {
+    els.sleepNow.textContent = `Sleep all other tabs (${sleepable.length})`;
+    els.sleepNow.disabled = false;
+  } else if (forceable > 0) {
+    // Everything left is pinned, playing audio or allowlisted. Do not leave a
+    // dead button: offer the explicit override.
+    els.sleepNow.textContent = `Sleep ${forceable} protected ${forceable === 1 ? 'tab' : 'tabs'} anyway`;
+    els.sleepNow.disabled = false;
+  } else {
+    els.sleepNow.textContent = 'Nothing more to sleep';
+    els.sleepNow.disabled = true;
+  }
+
+  const keptParts = (snapshot.keptAwake || []).map(
+    (entry) => `${entry.count} ${KEPT_LABELS[entry.reason] || entry.reason}`,
+  );
+  els.keptNote.hidden = keptParts.length === 0 || sleepable.length > 0;
+  els.keptNote.textContent = keptParts.length ? `Kept awake: ${keptParts.join(' · ')}` : '';
 
   // timeout options
   const minutes = settings.idleMinutes;

@@ -18,6 +18,20 @@ export const DEFAULTS = {
 
 export const PRESET_MINUTES = [1, 5, 10, 15, 30, 60, 120, 240, 720, 1440];
 
+/** Labels that read naturally after a count, e.g. "3 pinned". */
+export const KEPT_LABELS = {
+  pinned: 'pinned',
+  audible: 'playing audio',
+  'dirty-form': 'with unsaved text',
+  allowlisted: 'allowlisted',
+  grouped: 'in a group',
+  loading: 'still loading',
+  backoff: 'refused to sleep',
+  'auto-discard-off': 'asked to stay',
+  'unsupported-url': 'Chrome pages',
+  'not-idle': 'recently used',
+};
+
 /** Human labels for the reason codes returned by evaluateTab(). */
 export const REASON_LABELS = {
   ok: 'ready',
@@ -180,6 +194,11 @@ export function isSuspensibleUrl(url) {
  * "sleep all other tabs now" button, so pressing it does not mean "discard my
  * half-written message too".
  *
+ * `ignoreProtections` additionally ignores the things the user opted out of
+ * (pinned, audible, allowlisted, grouped, backing off). It backs the explicit
+ * "sleep the protected tabs anyway" press. Drafts, the current tab and pages
+ * Chrome refuses to discard are never ignored.
+ *
  * @returns {{ok: boolean, reason: string, idleMs: number, thresholdMs: number}}
  */
 export function evaluateTab({
@@ -191,6 +210,7 @@ export function evaluateTab({
   isDirty = false,
   backoffUntil = 0,
   ignoreIdle = false,
+  ignoreProtections = false,
 }) {
   const thresholdMs = Math.max(1, Number(settings?.idleMinutes) || DEFAULTS.idleMinutes) * 60_000;
   const since = Number.isFinite(lastActiveMs) ? lastActiveMs : now;
@@ -205,14 +225,17 @@ export function evaluateTab({
   if (!isSuspensibleUrl(tab.url || tab.pendingUrl)) return verdict(false, 'unsupported-url');
   if (tab.status === 'loading') return verdict(false, 'loading');
   if (tab.autoDiscardable === false) return verdict(false, 'auto-discard-off');
-  if (settings.skipPinned !== false && tab.pinned) return verdict(false, 'pinned');
-  if (settings.skipAudible !== false && tab.audible) return verdict(false, 'audible');
-  if (settings.skipTabGroups === true && typeof tab.groupId === 'number' && tab.groupId !== -1) {
-    return verdict(false, 'grouped');
+  if (!ignoreProtections) {
+    if (settings.skipPinned !== false && tab.pinned) return verdict(false, 'pinned');
+    if (settings.skipAudible !== false && tab.audible) return verdict(false, 'audible');
+    if (settings.skipTabGroups === true && typeof tab.groupId === 'number' && tab.groupId !== -1) {
+      return verdict(false, 'grouped');
+    }
+    if (isAllowlisted(tab.url, patterns)) {
+      return verdict(false, 'allowlisted');
+    }
   }
-  if (isAllowlisted(tab.url, patterns)) {
-    return verdict(false, 'allowlisted');
-  }
+  // A tab Chrome just refused to unload waits out its backoff either way.
   if (backoffUntil && now < backoffUntil) return verdict(false, 'backoff');
   if (settings.skipDirtyForms !== false && isDirty) return verdict(false, 'dirty-form');
   if (!ignoreIdle && idleMs < thresholdMs) return verdict(false, 'not-idle');
@@ -246,6 +269,27 @@ export function formatMinutes(minutes) {
     return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
   }
   return `${Math.floor(value / 60)}h ${value % 60}m`;
+}
+
+/** Rough per-tab saving used when the system memory delta is unusable. */
+export const AVERAGE_SLEEPING_TAB_BYTES = 50 * 1024 * 1024;
+
+/**
+ * What to show for "memory freed".
+ *
+ * Chrome has no per-tab memory API, so the worker measures the system's
+ * available memory before and after a sweep. On real machines that number is
+ * often flat (Windows keeps the pages in standby), which used to render as a
+ * useless "0 MB". Fall back to a clearly labelled estimate.
+ *
+ * @returns {{text: string, estimated: boolean}}
+ */
+export function freedBytesLabel(stats, sleeping) {
+  const measured = Number(stats?.freedBytes) || 0;
+  if (measured > 1024 * 1024) return { text: formatBytes(measured), estimated: false };
+  const count = Number(sleeping) || 0;
+  if (count > 0) return { text: formatBytes(count * AVERAGE_SLEEPING_TAB_BYTES), estimated: true };
+  return { text: formatBytes(0), estimated: false };
 }
 
 export function formatBytes(bytes) {

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   DEFAULTS,
   evaluateTab,
+  freedBytesLabel,
   formatBytes,
   formatDuration,
   formatMinutes,
@@ -241,6 +242,27 @@ describe('evaluateTab', () => {
     );
   });
 
+  it('can ignore the opted-out protections too, but never data safety', () => {
+    const justUsed = 1_000_000_000 - 120_000;
+    const force = (overrides = {}) =>
+      evaluate(overrides, { lastActiveMs: justUsed, ignoreIdle: true, ignoreProtections: true });
+
+    assert.equal(force({ tab: { pinned: true } }).ok, true);
+    assert.equal(force({ tab: { audible: true } }).ok, true);
+    assert.equal(force({ patterns: parseAllowlist('example.com') }).ok, true);
+    assert.equal(
+      force({ tab: { groupId: 4 }, settings: normalizeSettings({ skipTabGroups: true }) }).ok,
+      true,
+    );
+
+    // things that must never be forced are still refused
+    assert.equal(force({ tab: { active: true } }).reason, 'active');
+    assert.equal(force({ isDirty: true }).reason, 'dirty-form');
+    assert.equal(force({ tab: { autoDiscardable: false } }).reason, 'auto-discard-off');
+    assert.equal(force({ tab: { url: 'chrome://settings' } }).reason, 'unsupported-url');
+    assert.equal(force({ backoffUntil: 1_000_000_001 }).reason, 'backoff');
+  });
+
   it('treats a missing timestamp as "just used"', () => {
     const verdict = evaluateTab({
       tab: baseTab,
@@ -267,6 +289,18 @@ describe('formatting', () => {
     assert.equal(formatMinutes(60), '1 hour');
     assert.equal(formatMinutes(120), '2 hours');
     assert.equal(formatMinutes(90), '1h 30m');
+  });
+
+  it('labels a memory figure as measured or estimated', () => {
+    const measured = freedBytesLabel({ freedBytes: 1024 ** 3 }, 10);
+    assert.deepEqual(measured, { text: '1.0 GB', estimated: false });
+
+    // a flat system measurement must not render as a useless "0 MB"
+    const estimated = freedBytesLabel({ freedBytes: 0 }, 35);
+    assert.equal(estimated.estimated, true);
+    assert.equal(estimated.text, '1.7 GB');
+
+    assert.deepEqual(freedBytesLabel({ freedBytes: 0 }, 0), { text: '0 MB', estimated: false });
   });
 
   it('formats bytes', () => {

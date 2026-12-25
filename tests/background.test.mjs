@@ -251,6 +251,33 @@ describe('background worker', () => {
     assert.equal(after.snapshot.sleepableNow, 0, 'nothing else was left to sleep');
   });
 
+  it('says why tabs are kept awake and offers to force them', async () => {
+    const normal = await callBackground({ type: 'tn:sleep-others' });
+    assert.equal(normal.result.suspended, 0, 'nothing unprotected is left awake');
+
+    const before = await callBackground({ type: 'tn:snapshot' });
+    assert.ok(before.snapshot.forceableNow >= 3, 'pinned, audible and allowlisted tabs can be forced');
+    assert.ok(
+      before.snapshot.keptAwake.some((entry) => entry.reason === 'pinned' && entry.count >= 1),
+      'the popup is told about pinned tabs',
+    );
+    assert.ok(before.snapshot.keptAwake.some((entry) => entry.reason === 'allowlisted'));
+    assert.equal(before.snapshot.rows.find((row) => row.id === 2).canManual, true);
+
+    const forced = await callBackground({ type: 'tn:sleep-others', ignoreProtections: true });
+    assert.equal(forced.result.suspended, before.snapshot.forceableNow);
+    for (const id of [2, 3, 8]) {
+      assert.ok(chromeMock.state.discarded.includes(id), `tab ${id} should have been forced to sleep`);
+    }
+
+    // drafts and pages Chrome will not unload are still untouched
+    assert.ok(!chromeMock.state.discarded.includes(9), 'auto-discardable:false is never forced');
+    assert.ok(!chromeMock.state.discarded.includes(10), 'a loading tab is never forced');
+
+    const after = await callBackground({ type: 'tn:snapshot' });
+    assert.equal(after.snapshot.forceableNow, 0, 'nothing forceable is left');
+  });
+
   it('counts a sleeping tab once, even across repeated sweeps', async () => {
     const sleepsBefore = stored('tn-stats').slept;
     await callBackground({ type: 'tn:sleep-inactive' });

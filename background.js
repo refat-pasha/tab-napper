@@ -239,7 +239,12 @@ async function markFailure(tabId) {
 
 let sweepRunning = false;
 
-async function sweep({ force = false, reason = 'alarm', ignoreIdle = false } = {}) {
+async function sweep({
+  force = false,
+  reason = 'alarm',
+  ignoreIdle = false,
+  ignoreProtections = false,
+} = {}) {
   if (sweepRunning) return { suspended: 0, skipped: 'busy' };
   sweepRunning = true;
 
@@ -307,6 +312,7 @@ async function sweep({ force = false, reason = 'alarm', ignoreIdle = false } = {
         isDirty: false,
         backoffUntil: backoffMap[tab.id]?.until || 0,
         ignoreIdle,
+        ignoreProtections,
       });
       if (!verdict.ok) continue;
 
@@ -433,6 +439,7 @@ const HARD_BLOCKERS = new Set([
   'auto-discard-off',
   'loading',
   'dirty-form',
+  'backoff',
 ]);
 
 async function buildSnapshot() {
@@ -496,6 +503,19 @@ async function buildSnapshot() {
 
   const sleeping = rows.filter((row) => row.discarded).length;
   const sleepableNow = rows.filter((row) => row.canSleepNow).length;
+  const forceableNow = rows.filter((row) => row.canManual).length;
+
+  // Why the others are still awake, so the popup can say it out loud instead
+  // of showing a button that looks broken.
+  const keptCounts = new Map();
+  for (const row of rows) {
+    if (row.canSleepNow || row.discarded || row.reason === 'active') continue;
+    if (row.reason === 'disabled') continue;
+    keptCounts.set(row.reason, (keptCounts.get(row.reason) || 0) + 1);
+  }
+  const keptAwake = [...keptCounts.entries()]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count);
   return {
     settings,
     patterns,
@@ -503,6 +523,8 @@ async function buildSnapshot() {
     total: rows.length,
     sleeping,
     sleepableNow,
+    forceableNow,
+    keptAwake,
     awake: rows.length - sleeping,
     now,
     stats: {
@@ -740,7 +762,12 @@ on(chrome.runtime.onMessage, (message, sender, sendResponse) => {
       return true;
     }
     case 'tn:sleep-others': {
-      sweep({ force: true, ignoreIdle: true, reason: 'manual-all' })
+      sweep({
+        force: true,
+        ignoreIdle: true,
+        ignoreProtections: message.ignoreProtections === true,
+        reason: message.ignoreProtections === true ? 'manual-forced' : 'manual-all',
+      })
         .then((result) => sendResponse({ ok: true, result }))
         .catch((error) => sendResponse({ ok: false, error: String(error) }));
       return true;
