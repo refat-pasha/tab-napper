@@ -110,16 +110,15 @@ function renderSettings(settings) {
 
 function renderStatus(snap) {
   if (!snap) return;
-  const { rows, sleeping, total, stats } = snap;
-  const ready = rows.filter((row) => row.ready).length;
+  const { sleeping, total, stats, sleepableNow } = snap;
   const freed = formatBytes(stats.freedBytes || 0);
   els.status.textContent =
-    `${total} tabs open · ${sleeping} sleeping · ${ready} ready to sleep right now · ` +
+    `${total} tabs open · ${sleeping} sleeping · ${sleepableNow} can sleep right now · ` +
     `about ${freed} released this session.`;
-  els.sleepNow.disabled = ready === 0;
-  els.sleepNow.textContent = ready
-    ? `Sleep ${ready} inactive ${ready === 1 ? 'tab' : 'tabs'} now`
-    : 'Nothing to sleep right now';
+  els.sleepNow.disabled = sleepableNow === 0;
+  els.sleepNow.textContent = sleepableNow
+    ? `Sleep all other tabs now (${sleepableNow})`
+    : 'Nothing else to sleep';
 }
 
 /* ------------------------------------------------------------------ */
@@ -183,7 +182,7 @@ els.allowlist.addEventListener('input', () => {
 
 els.sleepNow.addEventListener('click', async () => {
   els.sleepNow.disabled = true;
-  const response = await send({ type: 'tn:sleep-inactive' });
+  const response = await send({ type: 'tn:sleep-others' });
   const result = response?.result || {};
   await load();
   if (result.suspended > 0) {

@@ -101,7 +101,7 @@
         <p id="status" class="status">Loading…</p>
 
         <div class="actions">
-          <button id="sleep-now" class="primary" type="button">Sleep inactive tabs now</button>
+          <button id="sleep-now" class="primary" type="button">Sleep all other tabs now</button>
           <button id="reset-stats" class="ghost" type="button">Reset session stats</button>
         </div>
 
@@ -120,6 +120,11 @@
           <li>
             Tab Napper asks Chrome to <b>discard</b> a tab: the page's process is shut down and
             its memory is released. Chrome keeps a placeholder with the title and favicon.
+          </li>
+          <li>
+            The timer decides when that happens on its own. <b>Sleep all other tabs</b> skips the
+            waiting period for one press — the safety rules below still apply, and the tab you
+            are looking at always stays awake.
           </li>
           <li>
             Clicking a sleeping tab reloads it. Expect a short loading beat on first click, and a

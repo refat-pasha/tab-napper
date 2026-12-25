@@ -39,15 +39,28 @@ Works in Chrome and other Chromium browsers (Edge, Brave, Arc, Vivaldi) from the
 - **Popup** (click the icon)
   - how many tabs are sleeping, how many are open, and roughly how much RAM was released
     in this browser session
-  - a **Sleep now** button for the tabs that qualify
-  - a **Sleep after** picker (1 min up to 24 hours)
-  - a list of tabs: the most idle ones first, marked *ready to sleep*
+  - **Sleep all other tabs (N)**: puts every tab your rules allow to sleep right now, without
+    waiting for the timer. The tab you are on always stays awake.
+  - a **Sleep after** picker (1 min up to 24 hours) for the automatic behaviour
+  - a list of tabs with a moon button on each one you can sleep immediately
   - a master switch to pause everything instantly
 - **Right click a page** → *Sleep all other tabs*, *Never sleep this site*.
 - **Alt+Shift+S** sleeps every qualifying tab at once.
 - **Settings** (popup → Settings) for the full set of rules and the never-sleep list.
 
 Sleeping tabs look dimmed in the tab strip. Clicking one reloads it.
+
+The button and the timer are two ways into the same rule set:
+
+| | Automatic (timer) | **Sleep all other tabs** button |
+| --- | --- | --- |
+| Waits for the idle timer | yes | no, it acts immediately |
+| Skips the current tab, pinned tabs, audio, drafts, allowlisted sites | yes | yes |
+| Stops when you pause the extension | yes | yes, the button is disabled while paused |
+
+If you want one specific pinned or allowlisted tab to sleep anyway, click the moon button on
+its row: a single explicit click is treated as an override for that tab only, and it still
+refuses if the page holds text you have not submitted.
 
 ---
 
@@ -101,7 +114,8 @@ off if you want only this extension deciding.
 ## Tuning it for a 50+ tab habit
 
 1. Start at **15 minutes**. That is short enough to keep RAM down and long enough that you
-   rarely wake a tab you were reading.
+   rarely wake a tab you were reading. When your laptop is struggling right now, hit
+   **Sleep all other tabs** and the effect is immediate.
 2. Move to **30 or 60 minutes** if you keep returning to tabs you slept five minutes ago.
 3. Add the two or three sites you truly stay logged into — mail, a dashboard, a bank — to
    **Never sleep these sites** instead of disabling the extension.
@@ -135,7 +149,8 @@ How a tab is chosen:
    service-worker shutdowns but resets when Chrome restarts.
 2. Every minute a `chrome.alarms` alarm wakes the worker and sweeps.
 3. A tab is a candidate when it is not active, not pinned/audible/dirty/allowlisted, accepts
-   being discarded, and has been idle longer than your timer.
+   being discarded, and has been idle longer than your timer. Pressing **Sleep all other tabs**
+   (or the moon on a row) runs the same check immediately, without the waiting part.
 4. Chrome discards it. The worker verifies the tab really is discarded, so the counters and
    the backoff list never lie.
 5. Activation resets the clock; the tab reloads by itself.
@@ -145,7 +160,7 @@ How a tab is chosen:
 ## Development
 
 ```bash
-npm test                      # 43 Node tests: rules, allowlist, sweep, backoff, pause
+npm test                      # 45 Node tests: rules, allowlist, sweep, backoff, pause, bulk sleep
 npm run smoke                 # real Chrome end to end (about 2-3 minutes)
 python tools/make-icons.py    # regenerate icons/*.png
 ```

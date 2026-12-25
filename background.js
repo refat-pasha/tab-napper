@@ -102,6 +102,8 @@ function createStore(key, fallback) {
 
 const sessionCache = {};
 
+// Note: Chrome hands a tab a new id when it discards it, so all per-tab
+// bookkeeping here is best effort and swept later (see the pruning in sweep()).
 const metaStore = createStore(SESSION_KEYS.meta, {});
 const dirtyStore = createStore(SESSION_KEYS.dirty, {});
 const backoffStore = createStore(SESSION_KEYS.backoff, {});
@@ -197,8 +199,16 @@ async function discardOne(tab) {
     return false;
   }
 
-  const after = await chrome.tabs.get(tabId).catch(() => null);
-  if (!after || !after.discarded) {
+  // Chrome flips `discarded` a moment after discard() resolves, so poll
+  // briefly instead of calling a successful sleep a failure (which would also
+  // park the tab in the backoff list).
+  let after = await chrome.tabs.get(tabId).catch(() => null);
+  for (let attempt = 0; attempt < 5 && after && !after.discarded; attempt += 1) {
+    await delay(100);
+    after = await chrome.tabs.get(tabId).catch(() => null);
+  }
+
+  if (after && !after.discarded) {
     await markFailure(tabId);
     return false;
   }
@@ -229,7 +239,7 @@ async function markFailure(tabId) {
 
 let sweepRunning = false;
 
-async function sweep({ force = false, reason = 'alarm' } = {}) {
+async function sweep({ force = false, reason = 'alarm', ignoreIdle = false } = {}) {
   if (sweepRunning) return { suspended: 0, skipped: 'busy' };
   sweepRunning = true;
 
@@ -296,6 +306,7 @@ async function sweep({ force = false, reason = 'alarm' } = {}) {
         patterns,
         isDirty: false,
         backoffUntil: backoffMap[tab.id]?.until || 0,
+        ignoreIdle,
       });
       if (!verdict.ok) continue;
 
@@ -414,6 +425,16 @@ async function wakeTab(tabId) {
 /* Popup / options snapshot                                            */
 /* ------------------------------------------------------------------ */
 
+/** Reasons that must also block a deliberate single-tab sleep. */
+const HARD_BLOCKERS = new Set([
+  'active',
+  'discarded',
+  'unsupported-url',
+  'auto-discard-off',
+  'loading',
+  'dirty-form',
+]);
+
 async function buildSnapshot() {
   const settings = await getSettings();
   const patterns = parseAllowlist(settings.allowlist);
@@ -426,6 +447,8 @@ async function buildSnapshot() {
   ]);
   const now = Date.now();
 
+  // What "sleep all other tabs" would act on right now: same rules, but the
+  // waiting period is not required.
   const rows = tabs.map((tab) => {
     const lastActiveMs = meta[tab.id]?.lastActive ?? now;
     const verdict = evaluateTab({
@@ -436,6 +459,16 @@ async function buildSnapshot() {
       patterns,
       isDirty: Boolean(dirtyMap[tab.id]),
       backoffUntil: backoffMap[tab.id]?.until || 0,
+    });
+    const immediateVerdict = evaluateTab({
+      tab,
+      settings,
+      now,
+      lastActiveMs,
+      patterns,
+      isDirty: Boolean(dirtyMap[tab.id]),
+      backoffUntil: backoffMap[tab.id]?.until || 0,
+      ignoreIdle: true,
     });
     return {
       id: tab.id,
@@ -451,17 +484,25 @@ async function buildSnapshot() {
       idleMs: verdict.idleMs,
       reason: verdict.reason,
       ready: verdict.ok,
+      canSleepNow: immediateVerdict.ok,
+      // Per-row "sleep this one now" is allowed even for pinned, audible and
+      // allowlisted tabs: one explicit click on one row is an intentional
+      // override. Only things Chrome would refuse, or where data could be
+      // lost, stay locked.
+      canManual: !HARD_BLOCKERS.has(verdict.reason),
       idleLabel: formatDuration(verdict.idleMs),
     };
   });
 
   const sleeping = rows.filter((row) => row.discarded).length;
+  const sleepableNow = rows.filter((row) => row.canSleepNow).length;
   return {
     settings,
     patterns,
     rows,
     total: rows.length,
     sleeping,
+    sleepableNow,
     awake: rows.length - sleeping,
     now,
     stats: {
@@ -695,6 +736,12 @@ on(chrome.runtime.onMessage, (message, sender, sendResponse) => {
     case 'tn:snapshot': {
       buildSnapshot()
         .then((snapshot) => sendResponse({ ok: true, snapshot }))
+        .catch((error) => sendResponse({ ok: false, error: String(error) }));
+      return true;
+    }
+    case 'tn:sleep-others': {
+      sweep({ force: true, ignoreIdle: true, reason: 'manual-all' })
+        .then((result) => sendResponse({ ok: true, result }))
         .catch((error) => sendResponse({ ok: false, error: String(error) }));
       return true;
     }

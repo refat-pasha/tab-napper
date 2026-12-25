@@ -30,6 +30,7 @@ const tabs = [
   makeTab({ id: 22, title: 'Old tab in window 2', url: 'https://old.site/', windowId: 2, active: true }),
 ];
 
+chromeMock.state.discardDelayMs = 60; // like Chrome: the flag lands a tick later
 chromeMock.state.tabs.push(...tabs);
 chromeMock.state.sync.allowlist = 'bank.example';
 
@@ -174,6 +175,13 @@ describe('background worker', () => {
     assert.equal(byId.get(10).reason, 'loading');
     assert.equal(byId.get(11).reason, 'backoff');
     assert.equal(byId.get(12).reason, 'discarded');
+    // the bulk button follows the rules, the per-row button is an override
+    assert.equal(byId.get(2).canSleepNow, false, 'a pinned tab is skipped by the bulk action');
+    assert.equal(byId.get(2).canManual, true, 'but its row can still sleep it on request');
+    assert.equal(byId.get(3).canManual, true, 'same for a tab playing audio');
+    assert.equal(byId.get(1).canManual, false, 'the current tab is never offered');
+    assert.equal(byId.get(9).canManual, false, 'Chrome would refuse this one');
+    assert.equal(byId.get(10).canManual, false, 'a loading tab is not offered');
     assert.equal(response.snapshot.total, chromeMock.state.tabs.length);
     assert.equal(
       response.snapshot.sleeping,
@@ -208,6 +216,39 @@ describe('background worker', () => {
     await chromeMock.emit('tabs', 'onRemoved', 40, { windowId: 1, isWindowClosing: false });
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(stored('tn-meta')[40], undefined);
+  });
+
+  it('sleeps every other tab on demand, without waiting for the timer', async () => {
+    // Fresh tabs, used seconds ago: the timer alone would never touch them.
+    chromeMock.state.tabs.push(
+      makeTab({ id: 60, title: 'Fresh A', url: 'https://fresh-a.site/' }),
+      makeTab({ id: 61, title: 'Fresh B', url: 'https://fresh-b.site/' }),
+    );
+    const meta = stored('tn-meta');
+    meta[60] = { lastActive: Date.now() - 5_000 };
+    meta[61] = { lastActive: Date.now() - 5_000 };
+
+    const before = await callBackground({ type: 'tn:snapshot' });
+    const expected = before.snapshot.sleepableNow;
+    assert.ok(expected >= 2, `expected at least the two fresh tabs, got ${expected}`);
+    for (const id of [60, 61]) {
+      assert.equal(before.snapshot.rows.find((row) => row.id === id).canSleepNow, true);
+    }
+
+    const response = await callBackground({ type: 'tn:sleep-others' });
+    assert.equal(response.ok, true, JSON.stringify(response));
+    assert.equal(response.result.suspended, expected);
+    assert.ok(chromeMock.state.discarded.includes(60));
+    assert.ok(chromeMock.state.discarded.includes(61));
+
+    // the current tab and every protected tab stayed awake
+    const discarded = chromeMock.state.discarded;
+    for (const id of [1, 2, 3, 8, 9, 10]) {
+      assert.ok(!discarded.includes(id), `tab ${id} should still be awake`);
+    }
+
+    const after = await callBackground({ type: 'tn:snapshot' });
+    assert.equal(after.snapshot.sleepableNow, 0, 'nothing else was left to sleep');
   });
 
   it('counts a sleeping tab once, even across repeated sweeps', async () => {

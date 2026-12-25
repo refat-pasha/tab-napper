@@ -85,11 +85,14 @@ function fallbackFavicon(row) {
 
 function subText(row) {
   const parts = [];
-  if (row.active) parts.push('in use');
-  else if (row.discarded) parts.push('sleeping');
-  else if (row.ready) parts.push('ready to sleep');
+  if (row.active) {
+    parts.push('in use');
+    return parts.join(' · ');
+  }
+  if (row.discarded) parts.push('sleeping');
+  else if (row.canSleepNow) parts.push('can sleep now');
   else parts.push(REASON_LABELS[row.reason] || row.reason);
-  if (!row.active) parts.push(`idle ${row.idleLabel}`);
+  parts.push(`idle ${row.idleLabel}`);
   return parts.join(' · ');
 }
 
@@ -130,7 +133,7 @@ async function sleepOne(row) {
   }
 }
 
-async function sleepInactive() {
+async function sleepAllOthers() {
   if (busy) return;
   busy = true;
   els.sleepNow.classList.add('busy');
@@ -138,7 +141,7 @@ async function sleepInactive() {
   const label = els.sleepNow.textContent;
   els.sleepNow.textContent = 'Putting tabs to sleep…';
   try {
-    const response = await send({ type: 'tn:sleep-inactive' });
+    const response = await send({ type: 'tn:sleep-others' });
     const result = response?.result || {};
     if (result.suspended > 0) {
       const freed = result.freed ? ` · freed about ${formatBytes(result.freed)}` : '';
@@ -146,13 +149,12 @@ async function sleepInactive() {
     } else if (result.skipped === 'busy') {
       toast('Already tidying up — give it a second.');
     } else {
-      toast('No inactive tab is ready to sleep yet.');
+      toast('Every other tab is already asleep or protected.');
     }
     await refresh();
   } finally {
     busy = false;
     els.sleepNow.classList.remove('busy');
-    els.sleepNow.disabled = false;
     els.sleepNow.textContent = label;
   }
 }
@@ -202,7 +204,7 @@ function buildRow(row) {
   main.append(title, sub);
   element.append(main);
 
-  if (row.ready) {
+  if (row.canManual) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'row-action';
@@ -276,16 +278,16 @@ function render() {
   els.total.textContent = String(total);
   els.freed.textContent = `${formatBytes(stats.freedBytes)} freed`;
 
-  const ready = rows.filter((row) => row.ready).sort((a, b) => b.idleMs - a.idleMs);
+  const sleepable = rows.filter((row) => row.canSleepNow).sort((a, b) => b.idleMs - a.idleMs);
   const asleep = rows.filter((row) => row.discarded).sort((a, b) => b.idleMs - a.idleMs);
   const kept = rows
-    .filter((row) => !row.ready && !row.discarded)
+    .filter((row) => !row.canSleepNow && !row.discarded)
     .sort((a, b) => Number(b.active) - Number(a.active) || b.idleMs - a.idleMs);
 
-  els.sleepNow.textContent = ready.length
-    ? `Sleep ${ready.length} inactive ${ready.length === 1 ? 'tab' : 'tabs'} now`
-    : 'Sleep inactive tabs now';
-  els.sleepNow.disabled = ready.length === 0;
+  els.sleepNow.textContent = sleepable.length
+    ? `Sleep all other tabs (${sleepable.length})`
+    : 'Sleep all other tabs';
+  els.sleepNow.disabled = sleepable.length === 0;
 
   // timeout options
   const minutes = settings.idleMinutes;
@@ -313,7 +315,7 @@ function render() {
     els.list.append(empty);
     return;
   }
-  els.list.append(buildSection('Ready to sleep', ready));
+  els.list.append(buildSection('Can sleep now', sleepable));
   els.list.append(buildSection('Sleeping', asleep));
   els.list.append(buildSection('Kept awake', kept));
 }
@@ -333,7 +335,7 @@ async function refresh() {
 /* Wiring                                                             */
 
 els.logo.append(icon('moon'));
-els.sleepNow.addEventListener('click', sleepInactive);
+els.sleepNow.addEventListener('click', sleepAllOthers);
 els.power.addEventListener('click', () => {
   if (!snapshot) return;
   setEnabled(!snapshot.settings.enabled);

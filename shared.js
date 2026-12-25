@@ -175,6 +175,11 @@ export function isSuspensibleUrl(url) {
  * Decides whether a tab may be put to sleep. Pure: everything needed is passed
  * in, which makes the rules easy to test and reason about.
  *
+ * `ignoreIdle` skips only the waiting period: the same safety rules (active,
+ * pinned, audio, drafts, allowlist...) still apply. It powers the popup's
+ * "sleep all other tabs now" button, so pressing it does not mean "discard my
+ * half-written message too".
+ *
  * @returns {{ok: boolean, reason: string, idleMs: number, thresholdMs: number}}
  */
 export function evaluateTab({
@@ -185,6 +190,7 @@ export function evaluateTab({
   patterns = [],
   isDirty = false,
   backoffUntil = 0,
+  ignoreIdle = false,
 }) {
   const thresholdMs = Math.max(1, Number(settings?.idleMinutes) || DEFAULTS.idleMinutes) * 60_000;
   const since = Number.isFinite(lastActiveMs) ? lastActiveMs : now;
@@ -209,7 +215,7 @@ export function evaluateTab({
   }
   if (backoffUntil && now < backoffUntil) return verdict(false, 'backoff');
   if (settings.skipDirtyForms !== false && isDirty) return verdict(false, 'dirty-form');
-  if (idleMs < thresholdMs) return verdict(false, 'not-idle');
+  if (!ignoreIdle && idleMs < thresholdMs) return verdict(false, 'not-idle');
   return verdict(true, 'ok');
 }
 

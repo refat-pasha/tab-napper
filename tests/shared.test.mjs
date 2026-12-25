@@ -208,6 +208,39 @@ describe('evaluateTab', () => {
     assert.equal(evaluate({ settings: normalizeSettings({ enabled: false }) }).reason, 'disabled');
   });
 
+  it('can skip only the waiting period when the user asks explicitly', () => {
+    const justUsed = 1_000_000_000 - 120_000; // two minutes ago
+    const evaluateFresh = (overrides = {}, extra = {}) =>
+      evaluate(overrides, { lastActiveMs: justUsed, ...extra });
+
+    // the timer still blocks a normal sweep...
+    assert.equal(evaluateFresh().reason, 'not-idle');
+    // ...but not an explicit "sleep all other tabs"
+    assert.equal(evaluateFresh({}, { ignoreIdle: true }).ok, true);
+
+    // every other rule still applies in that mode
+    assert.equal(evaluateFresh({ tab: { active: true } }, { ignoreIdle: true }).reason, 'active');
+    assert.equal(evaluateFresh({ tab: { pinned: true } }, { ignoreIdle: true }).reason, 'pinned');
+    assert.equal(evaluateFresh({ tab: { audible: true } }, { ignoreIdle: true }).reason, 'audible');
+    assert.equal(
+      evaluateFresh({ patterns: parseAllowlist('example.com') }, { ignoreIdle: true }).reason,
+      'allowlisted',
+    );
+    assert.equal(evaluateFresh({ isDirty: true }, { ignoreIdle: true }).reason, 'dirty-form');
+    assert.equal(
+      evaluateFresh({ tab: { autoDiscardable: false } }, { ignoreIdle: true }).reason,
+      'auto-discard-off',
+    );
+    assert.equal(
+      evaluateFresh({ tab: { url: 'chrome://settings' } }, { ignoreIdle: true }).reason,
+      'unsupported-url',
+    );
+    assert.equal(
+      evaluateFresh({ tab: { status: 'loading' } }, { ignoreIdle: true }).reason,
+      'loading',
+    );
+  });
+
   it('treats a missing timestamp as "just used"', () => {
     const verdict = evaluateTab({
       tab: baseTab,

@@ -20,6 +20,7 @@ export function createChromeMock() {
     refuseDiscard: new Set(),
     noContentScript: new Set(),
     memory: { capacity: 16 * 1024 ** 3, availableCapacity: 4 * 1024 ** 3 },
+    discardDelayMs: 0,
   };
 
   const addListener = (bucket, registry, name) => (fn) => {
@@ -75,8 +76,14 @@ export function createChromeMock() {
         if (!tab) throw new Error('no such tab');
         if (tab.active) throw new Error('Cannot discard the active tab');
         if (state.refuseDiscard.has(id)) return; // Chrome silently refuses
-        tab.discarded = true;
-        state.discarded.push(id);
+
+        // Chrome resolves discard() before the flag is visible on the tab.
+        const apply = () => {
+          tab.discarded = true;
+          state.discarded.push(id);
+        };
+        if (state.discardDelayMs > 0) setTimeout(apply, state.discardDelayMs);
+        else apply();
       },
       async sendMessage(id, message) {
         if (state.noContentScript.has(id)) throw new Error('Receiving end does not exist');

@@ -309,11 +309,18 @@ async function main() {
         rows: document.querySelectorAll('.row').length,
         status: document.getElementById('status-line').textContent,
         timer: document.getElementById('timeout').value,
+        button: document.getElementById('sleep-now').textContent,
+        disabled: document.getElementById('sleep-now').disabled,
       })`),
     );
     log(`popup rendered: ${JSON.stringify(popupState)}`);
     assert(Number(popupState.total) > 0, 'popup did not read any tabs');
     assert(popupState.rows > 0, 'popup tab list is empty');
+    assert(
+      /^Sleep all other tabs \(\d+\)$/.test(popupState.button),
+      `button should offer a live count, got "${popupState.button}"`,
+    );
+    assert(popupState.disabled === false, 'the button should be usable right away');
 
     const saved = await popup.evaluate(
       "chrome.runtime.sendMessage({ type: 'tn:set-settings', patch: { idleMinutes: 1 } }).then(r => JSON.stringify(r.settings))",
@@ -367,9 +374,17 @@ async function main() {
     );
     assert(unusable.length === 0, `a protected page was discarded: ${unusable.map((t) => t.url).join(', ')}`);
 
-    const badge = await popup.evaluate('chrome.action.getBadgeText({})');
+    // The badge is refreshed when the sweep finishes, a moment after the tabs
+    // themselves flip to discarded.
+    const badge = await waitFor(
+      'the badge to count sleeping tabs',
+      async () => {
+        const raw = await popup.evaluate('chrome.action.getBadgeText({})');
+        return Number(raw) >= 2 ? raw : null;
+      },
+      { timeoutMs: 20_000, intervalMs: 500 },
+    );
     log(`toolbar badge reads "${badge}"`);
-    assert(Number(badge) >= 2, `badge should count sleeping tabs, got "${badge}"`);
 
     const wakeTarget = result.sleeping[0].id;
     const reloadsBefore = hits.length;
@@ -391,6 +406,50 @@ async function main() {
       { timeoutMs: 15_000, intervalMs: 500 },
     );
     log('the woken page really loaded again from the server');
+
+    // ---- "Sleep all other tabs" must not care about the timer -------------
+    const popupTab = JSON.parse(
+      await popup.evaluate(
+        `(async () => JSON.stringify((await chrome.tabs.query({})).find(t => t.url === '${popupUrl}')))()`,
+      ),
+    );
+    assert(popupTab?.id, 'could not find the popup page tab');
+    await popup.evaluate(`chrome.tabs.update(${popupTab.id}, { active: true })`);
+    await sleep(700);
+
+    const timerOnly = JSON.parse(
+      await popup.evaluate(
+        "chrome.runtime.sendMessage({ type: 'tn:sleep-inactive' }).then(r => JSON.stringify(r.result))",
+      ),
+    );
+    log(`a timer-only sweep slept ${timerOnly.suspended} tab(s): the woken tab is too fresh`);
+    assert(timerOnly.suspended === 0, 'the idle timer must hold a tab used seconds ago');
+
+    const bulk = JSON.parse(
+      await popup.evaluate(
+        "chrome.runtime.sendMessage({ type: 'tn:sleep-others' }).then(r => JSON.stringify(r.result))",
+      ),
+    );
+    log(`"sleep all other tabs" slept ${bulk.suspended} tab(s) right away`);
+    // the other fixture is still asleep from the timer phase, so the freshly
+    // woken tab is the one this press has to take care of
+    assert(bulk.suspended >= 1, `the woken tab should sleep on demand, got ${bulk.suspended}`);
+
+    const after = JSON.parse(
+      await popup.evaluate(`(async () => JSON.stringify({
+        tabs: (await chrome.tabs.query({})).map(t => ({ id: t.id, url: t.url, discarded: t.discarded })),
+        sleepable: (await chrome.runtime.sendMessage({ type: 'tn:snapshot' })).snapshot.sleepableNow,
+      }))()`),
+    );
+    const afterById = new Map(after.tabs.map((tab) => [tab.id, tab]));
+    // Chrome hands a discarded tab a new id, so match it by URL.
+    const sleptFixture = after.tabs.find((tab) => tab.url === result.sleeping[0].url);
+    assert(sleptFixture?.discarded === true, 'the freshly woken tab should be asleep now');
+    assert(afterById.get(popupTab.id)?.discarded === false, 'the current tab must stay awake');
+    const extensionTabs = after.tabs.filter((tab) => tab.url.startsWith('chrome-extension://'));
+    assert(extensionTabs.length >= 2, 'popup and options pages are open');
+    assert(extensionTabs.every((tab) => !tab.discarded), 'extension pages cannot be slept');
+    assert(after.sleepable === 0, 'nothing else was left to sleep');
 
     const problems = [...popup.problems, ...options.problems];
     assert(problems.length === 0, `page errors: ${problems.join(' | ')}`);

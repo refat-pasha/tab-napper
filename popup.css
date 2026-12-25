@@ -373,7 +373,8 @@ h1 {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  opacity: 0;
+  /* visible enough to invite the click, full strength on hover */
+  opacity: 0.55;
   transition: opacity 0.12s ease, background 0.12s ease;
 }
 
