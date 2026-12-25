@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tab Napper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="logo" id="logo" aria-hidden="true"></span>
+        <div>
+          <h1>Tab Napper</h1>
+          <p id="status-line" class="status">Loading…</p>
+        </div>
+      </div>
+      <button
+        id="power"
+        class="switch"
+        type="button"
+        role="switch"
+        aria-checked="true"
+        aria-label="Automatic tab sleeping"
+        title="Turn automatic sleeping on or off"
+      >
+        <span class="knob"></span>
+      </button>
+    </header>
+
+    <section class="hero">
+      <div class="hero-number">
+        <span id="stat-sleeping">0</span>
+        <small>sleeping</small>
+      </div>
+      <div class="hero-meta">
+        <span><b id="stat-total">0</b> tabs open</span>
+        <span id="stat-freed" class="muted">0 MB freed</span>
+      </div>
+    </section>
+
+    <section class="controls">
+      <button id="sleep-now" class="primary" type="button">Sleep inactive tabs now</button>
+      <label class="timer" for="timeout">
+        <span>Sleep after</span>
+        <select id="timeout"></select>
+      </label>
+    </section>
+
+    <p id="toast" class="toast" hidden></p>
+
+    <main id="list" class="list" aria-live="polite"></main>
+
+    <footer class="foot">
+      <button id="options" class="link" type="button">Settings</button>
+      <span id="hint" class="muted">Sleeping tabs reload when clicked</span>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

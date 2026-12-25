@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tab Napper settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="head">
+        <span class="logo" id="logo" aria-hidden="true"></span>
+        <div>
+          <h1>Tab Napper</h1>
+          <p class="lede">
+            Tabs you have not used for a while get unloaded from memory. They stay in your tab
+            strip and reload the moment you click them.
+          </p>
+        </div>
+      </header>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Automatic sleeping</h2>
+            <p class="hint">When this is off, no tab is unloaded automatically.</p>
+          </div>
+          <button id="enabled" class="switch" type="button" role="switch" aria-checked="true" aria-label="Automatic sleeping">
+            <span class="knob"></span>
+          </button>
+        </div>
+
+        <div class="grid">
+          <label class="field" for="preset">
+            <span>Sleep a tab after</span>
+            <select id="preset"></select>
+          </label>
+
+          <label class="field" for="custom">
+            <span>Custom time (minutes)</span>
+            <input id="custom" type="number" min="1" max="1440" step="1" inputmode="numeric" />
+          </label>
+        </div>
+
+        <p class="hint" id="timer-summary"></p>
+      </section>
+
+      <section class="card">
+        <h2>Never put these to sleep</h2>
+
+        <label class="check">
+          <input type="checkbox" id="skipPinned" />
+          <span>
+            <b>Pinned tabs</b>
+            <em>Pinned tabs are usually the ones you keep around on purpose.</em>
+          </span>
+        </label>
+
+        <label class="check">
+          <input type="checkbox" id="skipAudible" />
+          <span>
+            <b>Tabs playing audio or video</b>
+            <em>Music, calls and videos keep running.</em>
+          </span>
+        </label>
+
+        <label class="check">
+          <input type="checkbox" id="skipDirtyForms" />
+          <span>
+            <b>Tabs with text you have not submitted</b>
+            <em>A half-written message, a form, a comment box. Recommended.</em>
+          </span>
+        </label>
+
+        <label class="check">
+          <input type="checkbox" id="skipTabGroups" />
+          <span>
+            <b>Tabs inside a tab group</b>
+            <em>Only if you use groups as a "do not touch" marker.</em>
+          </span>
+        </label>
+
+        <label class="field full" for="allowlist">
+          <span>Never sleep these sites</span>
+          <textarea
+            id="allowlist"
+            rows="6"
+            spellcheck="false"
+            placeholder="mail.google.com&#10;*.mybank.com&#10;youtube.com/watch*"
+          ></textarea>
+          <em class="hint">
+            One per line. <code>example.com</code> also covers <code>docs.example.com</code>.
+            <code>*</code> matches any characters, so <code>youtube.com/watch*</code> protects
+            videos but not the home page.
+          </em>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>Right now</h2>
+        <p id="status" class="status">Loading…</p>
+
+        <div class="actions">
+          <button id="sleep-now" class="primary" type="button">Sleep inactive tabs now</button>
+          <button id="reset-stats" class="ghost" type="button">Reset session stats</button>
+        </div>
+
+        <label class="check compact">
+          <input type="checkbox" id="showBadge" />
+          <span>
+            <b>Show the sleeping count on the toolbar icon</b>
+            <em>Turn this off if you prefer a quiet toolbar.</em>
+          </span>
+        </label>
+      </section>
+
+      <section class="card plain">
+        <h2>How it works</h2>
+        <ul class="bullets">
+          <li>
+            Tab Napper asks Chrome to <b>discard</b> a tab: the page's process is shut down and
+            its memory is released. Chrome keeps a placeholder with the title and favicon.
+          </li>
+          <li>
+            Clicking a sleeping tab reloads it. Expect a short loading beat on first click, and a
+            page that starts from the top unless the site restores your position.
+          </li>
+          <li>
+            A tab becomes a candidate only when it is not the active tab of its window. Each window
+            always keeps its active tab awake.
+          </li>
+          <li>
+            The timer only counts time while the extension can see the tab, and it runs off tab
+            activity events. Chrome must be open for it to fire.
+          </li>
+          <li>
+            If you also use Chrome's own <b>Memory Saver</b>, both will unload tabs. Tabs sleeping
+            because of Chrome are counted here too.
+          </li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span id="save-state" class="hint">Changes save automatically</span>
+        <button id="reset-defaults" class="link" type="button">Reset all settings</button>
+      </footer>
+    </div>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
